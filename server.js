@@ -1,77 +1,61 @@
 import http from 'node:http';
-import { loadBooks, saveBooks } from './books.js';
-import { HttpError, readJson, sendJson } from './http.js';
-import { deleteBook, getBook, listBooks, replaceBook, updateBook } from './books-controller.js';
+import { HttpError, sendJson } from './http.js';
+import {
+  createBook,
+  deleteBook,
+  getBook,
+  listBooks,
+  replaceBook,
+  updateBook,
+} from './books-controller.js';
 
 const port = process.env.PORT ?? 3000;
 
-function isNonEmptyString(value) {
-  return typeof value === 'string' && value.trim() !== '';
-}
+const routes = [
+  { method: 'GET', path: '/books', handler: listBooks },
+  { method: 'POST', path: '/books', handler: createBook },
+  { method: 'GET', path: '/books/:id', handler: getBook },
+  { method: 'PUT', path: '/books/:id', handler: replaceBook },
+  { method: 'PATCH', path: '/books/:id', handler: updateBook },
+  { method: 'DELETE', path: '/books/:id', handler: deleteBook },
+];
 
-function isValidBook(book) {
-  return isNonEmptyString(book?.title) && isNonEmptyString(book?.author);
+function matchPath(pattern, pathname) {
+  const patternParts = pattern.split('/');
+  const pathParts = pathname.split('/');
+
+  if (patternParts.length !== pathParts.length) {
+    return null;
+  }
+
+  const params = {};
+  for (let i = 0; i < patternParts.length; i++) {
+    if (patternParts[i].startsWith(':')) {
+      params[patternParts[i].slice(1)] = pathParts[i];
+    } else if (patternParts[i] !== pathParts[i]) {
+      return null;
+    }
+  }
+  return params;
 }
 
 const server = http.createServer(async (req, res) => {
-  const { method } = req;
   const { pathname, searchParams } = new URL(req.url, 'http://localhost');
 
   try {
-    if (method === 'GET' && pathname === '/books') {
-      req.query = Object.fromEntries(searchParams);
-      await listBooks(req, res);
-      return;
-    }
-
-    if (method === 'POST' && pathname === '/books') {
-      const data = await readJson(req);
-
-      if (!isValidBook(data)) {
-        sendJson(res, 400, { error: 'title and author are required' });
-        return;
+    for (const route of routes) {
+      if (route.method === req.method) {
+        const params = matchPath(route.path, pathname);
+        if (params) {
+          req.params = params;
+          req.query = Object.fromEntries(searchParams);
+          await route.handler(req, res);
+          return;
+        }
       }
-
-      const books = await loadBooks();
-      const id = books.length === 0 ? 1 : Math.max(...books.map((b) => b.id)) + 1;
-      const book = { id, title: data.title, author: data.author, year: data.year };
-
-      books.push(book);
-      await saveBooks(books);
-
-      res.setHeader('Location', `/books/${id}`);
-      sendJson(res, 201, book);
-      return;
     }
 
-    const parts = pathname.split('/');
-    const isBookPath = parts.length === 3 && parts[1] === 'books';
-
-    if (method === 'GET' && isBookPath) {
-      req.params = { id: parts[2] };
-      await getBook(req, res);
-      return;
-    }
-
-    if (method === 'PUT' && isBookPath) {
-      req.params = { id: parts[2] };
-      await replaceBook(req, res);
-      return;
-    }
-
-    if (method === 'PATCH' && isBookPath) {
-      req.params = { id: parts[2] };
-      await updateBook(req, res);
-      return;
-    }
-
-    if (method === 'DELETE' && isBookPath) {
-      req.params = { id: parts[2] };
-      await deleteBook(req, res);
-      return;
-    }
-
-    sendJson(res, 404, { error: 'Route not found' });
+    throw new HttpError(404, 'Route not found');
   } catch (err) {
     if (err instanceof HttpError) {
       sendJson(res, err.status, { error: err.message });

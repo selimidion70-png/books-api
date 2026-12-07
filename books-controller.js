@@ -25,6 +25,21 @@ export async function getBook(req, res) {
   sendJson(res, 200, books[index]);
 }
 
+export async function createBook(req, res) {
+  const data = await readJson(req);
+  checkBook(data ?? {});
+
+  const books = await loadBooks();
+  const id = books.length === 0 ? 1 : Math.max(...books.map((b) => b.id)) + 1;
+  const book = { id, title: data.title, author: data.author, year: data.year };
+
+  books.push(book);
+  await saveBooks(books);
+
+  res.setHeader('Location', `/books/${id}`);
+  sendJson(res, 201, book);
+}
+
 export async function replaceBook(req, res) {
   const data = await readJson(req);
   checkBook(data ?? {});
